@@ -107,7 +107,15 @@
 </div>
 
 <script type="module">
-import { firebaseConfig } from './firebase-config.js';
+const firebaseConfig = {
+  apiKey: "AIzaSyABRaC1TaT3Xp3S74PgiF3L1EqPcRqkvWA",
+  authDomain: "class-vote-adba3.firebaseapp.com",
+  databaseURL: "https://class-vote-adba3-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "class-vote-adba3",
+  storageBucket: "class-vote-adba3.firebasestorage.app",
+  messagingSenderId: "40841801456",
+  appId: "1:40841801456:web:42d5c11193a05503019c35"
+};
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
 import { getDatabase, ref, set, get, update, onValue, runTransaction } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-database.js';
