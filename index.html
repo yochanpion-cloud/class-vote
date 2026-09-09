@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <title>Class Vote</title>
-  <!-- Class Vote Ver.1.6.1: 投票履歴の取得を各ルーム単位に修正（Firebase権限対応） -->
+  <!-- Class Vote Ver.1.6.2: 教師端末に授業内ルーム履歴を永続保存 -->
   <style>
     :root{--bg:#f6f7fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--danger:#dc2626}
     *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
@@ -194,7 +194,7 @@ async function init(){
 init().catch(e=>{$('conn').textContent='接続エラー';console.error(e)});
 
 function show(id){['boot','teacher','student'].forEach(x=>$(x).classList.add('hidden'));$(id).classList.remove('hidden')}
-$('goTeacher').onclick=()=>{show('teacher');mode='teacher';renderExcludes();ensureOptions();renderClassPresets()};
+$('goTeacher').onclick=()=>{show('teacher');mode='teacher';restoreTeacherHistoryRooms();renderExcludes();ensureOptions();renderClassPresets()};
 $('goStudent').onclick=()=>{show('student');mode='student'};
 applyJoinFromUrl();
 
@@ -225,6 +225,17 @@ function getClassPresets(){
   try{return JSON.parse(localStorage.getItem(CLASS_PRESET_KEY)||'[]')}catch(e){return []}
 }
 function setClassPresets(items){localStorage.setItem(CLASS_PRESET_KEY,JSON.stringify(items))}
+const TEACHER_HISTORY_KEY='classvote_teacher_history_v1';
+function saveTeacherHistoryRooms(){
+  try{localStorage.setItem(TEACHER_HISTORY_KEY,JSON.stringify({sessionId:teacherSessionId,rooms:teacherHistoryRooms}))}catch(e){console.error(e)}
+}
+function restoreTeacherHistoryRooms(){
+  try{
+    const d=JSON.parse(localStorage.getItem(TEACHER_HISTORY_KEY)||'null');
+    if(d&&Array.isArray(d.rooms)){teacherSessionId=d.sessionId||null;teacherHistoryRooms=d.rooms.filter(Boolean)}
+  }catch(e){teacherHistoryRooms=[]}
+}
+
 function renderClassPresets(selectedName=''){
   const sel=$('classPreset'); if(!sel)return;
   const items=getClassPresets();
@@ -263,6 +274,10 @@ $('createVote').onclick=async()=>{
   const q=$('question').value.trim();const opts=[...$('options').querySelectorAll('input')].map(x=>x.value.trim()).filter(Boolean);
   if(!q||opts.length<2){alert('質問と2つ以上の選択肢を入力してください');return}
   const previousRoom=teacherRoom;
+  if(!previousRoom){
+    teacherSessionId=null;
+    teacherHistoryRooms=[];
+  }
   const code=await uniqueCode();const maxNo=Number($('maxNo').value)||35;const ex=[...new Set([...excludes,...absences])].sort((a,b)=>a-b);const now=Date.now();
   if(!teacherSessionId) teacherSessionId=String(now)+'_'+Math.random().toString(36).slice(2,8);
   let order=1;
@@ -273,7 +288,7 @@ $('createVote').onclick=async()=>{
   const meta={code,teacherUid:uid,sessionId:teacherSessionId,order,className:$('className').value.trim(),maxNo,excluded:ex,question:q,options:opts,maxVotes:Number($('maxVotes').value),allowSame:$('allowSame').value==='yes',status:'open',published:false,createdAt:now};
   await set(ref(db,`rooms/${code}/meta`),meta);
   if(previousRoom&&previousRoom!==code){await update(ref(db,`rooms/${previousRoom}/meta`),{nextRoom:code,nextStartedAt:now});}
-  teacherRoom=code;if(!teacherHistoryRooms.includes(code))teacherHistoryRooms.push(code);localStorage.setItem('classvote_teacher_room',code);subscribeTeacher(code);switchTeacher('live');
+  teacherRoom=code;if(!teacherHistoryRooms.includes(code))teacherHistoryRooms.push(code);saveTeacherHistoryRooms();localStorage.setItem('classvote_teacher_room',code);subscribeTeacher(code);switchTeacher('live');
 }
 
 function switchTeacher(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===tab));['setup','live','result'].forEach(x=>$('t-'+x).classList.toggle('hidden',x!==tab));if(tab==='result')loadTeacherHistory()}
@@ -284,7 +299,7 @@ function resultHtml(meta,c){const total=c.reduce((a,b)=>a+b,0)||1;return meta.op
 function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]))}
 async function loadTeacherHistory(){
   const list=$('historyList'); if(!list)return;
-  if(!teacherHistoryRooms.length){list.innerHTML='<div class="muted">この授業の履歴はまだありません。</div>';return}
+  if(!teacherHistoryRooms.length){restoreTeacherHistoryRooms();if(!teacherHistoryRooms.length){list.innerHTML='<div class="muted">この授業の履歴はまだありません。</div>';return}}
   const items=[];
   for(const code of teacherHistoryRooms){
     try{
