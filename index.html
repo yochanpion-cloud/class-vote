@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <title>Class Vote</title>
+  <!-- Class Vote Ver.1.1: QR参加対応 -->
   <style>
     :root{--bg:#f6f7fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--danger:#dc2626}
     *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
@@ -17,7 +18,10 @@
     .result-row{margin:14px 0}.result-head{display:flex;justify-content:space-between;gap:10px;font-weight:800}.student-opt{width:100%;padding:18px;border:2px solid var(--line);background:#fff;border-radius:16px;font-weight:900;font-size:22px;text-align:left}.student-opt:disabled{opacity:.5}
     table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--line);padding:10px;text-align:left;font-size:14px}th{background:#f8fafc;position:sticky;top:0}.scroll{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px}
     .tabs{display:flex;gap:8px;flex-wrap:wrap}.tab{border:1px solid var(--line);background:#fff;padding:10px 14px;border-radius:999px;font-weight:800}.tab.active{background:var(--ink);color:#fff}.callout{padding:12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe}.warn{background:#fff7ed;border-color:#fed7aa}.success{background:#f0fdf4;border-color:#bbf7d0}
-    @media(max-width:640px){.wrap{padding:12px}.brand{font-size:24px}.hero{font-size:28px}.bigcode{font-size:42px}.student-opt{font-size:20px}.top{align-items:flex-start}}
+    .join-box{display:flex;justify-content:center;align-items:center;gap:22px;flex-wrap:wrap;margin-top:16px}
+.qr-wrap{background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px;display:inline-flex;flex-direction:column;align-items:center;gap:8px}
+#joinQr{width:220px;height:220px;display:block}.qr-label{font-size:13px;color:var(--muted);font-weight:700}
+@media(max-width:640px){.wrap{padding:12px}.brand{font-size:24px}.hero{font-size:28px}.bigcode{font-size:42px}.student-opt{font-size:20px}.top{align-items:flex-start}#joinQr{width:190px;height:190px}}
   </style>
 </head>
 <body>
@@ -67,8 +71,10 @@
       <div class="card center">
         <div class="badge" id="liveStatus">受付中</div>
         <div class="hero" id="liveQuestion" style="margin:14px 0"></div>
-        <div class="bigcode" id="roomCode"></div>
-        <div class="help">生徒はこの参加コードを入力</div>
+        <div class="join-box">
+          <div><div class="bigcode" id="roomCode"></div><div class="help">参加コード</div></div>
+          <div class="qr-wrap"><canvas id="joinQr" width="220" height="220"></canvas><div class="qr-label">生徒はQRコードを読み取って参加</div></div>
+        </div>
         <div class="stat" id="progress" style="margin-top:18px">0 / 0 人</div>
         <div class="bar"><span id="progressBar" style="width:0%"></span></div>
       </div>
@@ -119,8 +125,29 @@ const firebaseConfig = {
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js';
 import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
 import { getDatabase, ref, set, get, update, onValue, runTransaction } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-database.js';
+import QRCode from 'https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm';
 
 const $=id=>document.getElementById(id); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+function studentJoinUrl(code){
+  const u=new URL(window.location.href);
+  u.search=''; u.hash='';
+  u.searchParams.set('join',code);
+  return u.toString();
+}
+async function renderJoinQr(code){
+  const canvas=$('joinQr'); if(!canvas||!code)return;
+  try{await QRCode.toCanvas(canvas,studentJoinUrl(code),{width:220,margin:1,errorCorrectionLevel:'M'});}
+  catch(e){console.error('QRコード生成エラー',e);}
+}
+function applyJoinFromUrl(){
+  const code=new URLSearchParams(window.location.search).get('join');
+  if(!code||!/^\d{4,6}$/.test(code))return false;
+  show('student'); mode='student'; $('joinCode').value=code;
+  $('autoCodeMsg').classList.remove('hidden');
+  setTimeout(()=>$('studentNo').focus(),150);
+  return true;
+}
 let app,auth,db,uid=null,mode=null,currentRoom=null,roomUnsub=null,teacherRoom=null;
 const cfgReady=firebaseConfig && firebaseConfig.apiKey && !String(firebaseConfig.apiKey).includes('PASTE_');
 if(!cfgReady) $('configWarn').classList.remove('hidden');
@@ -135,6 +162,7 @@ init().catch(e=>{$('conn').textContent='接続エラー';console.error(e)});
 function show(id){['boot','teacher','student'].forEach(x=>$(x).classList.add('hidden'));$(id).classList.remove('hidden')}
 $('goTeacher').onclick=()=>{show('teacher');mode='teacher';renderExcludes();ensureOptions()};
 $('goStudent').onclick=()=>{show('student');mode='student'};
+applyJoinFromUrl();
 
 function ensureOptions(){ if($('options').children.length) return; ['賛成','反対','どちらともいえない'].forEach(v=>addOption(v)); }
 function addOption(v=''){ const row=document.createElement('div');row.className='opt';row.innerHTML=`<input value="${v.replaceAll('"','&quot;')}" placeholder="選択肢"><button class="btn ghost">削除</button>`;row.querySelector('button').onclick=()=>{if($('options').children.length>2) row.remove()};$('options').appendChild(row) }
@@ -164,7 +192,7 @@ function resultHtml(meta,c){const total=c.reduce((a,b)=>a+b,0)||1;return meta.op
 function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]))}
 
 function subscribeTeacher(code){if(roomUnsub)roomUnsub();roomUnsub=onValue(ref(db,`rooms/${code}`),snap=>{if(!snap.exists())return;const r=snap.val(),m=r.meta; if(m.teacherUid!==uid){alert('教師権限がありません');return}
-  $('liveQuestion').textContent=m.question;$('roomCode').textContent=code;$('liveStatus').textContent=m.status==='open'?'🟢 受付中':'🔒 締切';
+  $('liveQuestion').textContent=m.question;$('roomCode').textContent=code;renderJoinQr(code);$('liveStatus').textContent=m.status==='open'?'🟢 受付中':'🔒 締切';
   const act=activeNumbers(m.maxNo,m.excluded||[]);const part=r.participants||{};const voted=act.filter(n=>r.votes&&r.votes[n]&&Object.keys(r.votes[n]).length>0);const not=act.filter(n=>!voted.includes(n));
   $('progress').textContent=`${voted.length} / ${act.length} 人`;$('progressBar').style.width=`${act.length?voted.length/act.length*100:0}%`;$('notVoted').innerHTML=not.length?not.map(n=>`<div class="num fixed">${n}</div>`).join(''):'<div class="callout success">全員投票済み！</div>';
   const c=counts(m,r.votes);$('liveResults').innerHTML=resultHtml(m,c);$('detailBody').innerHTML=act.map(n=>{const vv=r.votes?.[n]?Object.values(r.votes[n]):[];return `<tr><td>${n}</td><td>${vv.length?'投票済':'未投票'}</td><td>${vv.map(i=>esc(m.options[i]??'')).join(' / ')}</td></tr>`}).join('');
