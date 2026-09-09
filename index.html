@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <title>Class Vote</title>
-  <!-- Class Vote Ver.1.6: 授業内投票履歴・過去結果/個別回答の教師向け振り返り -->
+  <!-- Class Vote Ver.1.6.1: 投票履歴の取得を各ルーム単位に修正（Firebase権限対応） -->
   <style>
     :root{--bg:#f6f7fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--danger:#dc2626}
     *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
@@ -182,7 +182,7 @@ function applyJoinFromUrl(){
   setTimeout(()=>$('studentNo').focus(),150);
   return true;
 }
-let app,auth,db,uid=null,mode=null,currentRoom=null,roomUnsub=null,teacherRoom=null; let teacherSessionId=null;
+let app,auth,db,uid=null,mode=null,currentRoom=null,roomUnsub=null,teacherRoom=null; let teacherSessionId=null; let teacherHistoryRooms=[];
 const cfgReady=firebaseConfig && firebaseConfig.apiKey && !String(firebaseConfig.apiKey).includes('PASTE_');
 if(!cfgReady) $('configWarn').classList.remove('hidden');
 
@@ -273,7 +273,7 @@ $('createVote').onclick=async()=>{
   const meta={code,teacherUid:uid,sessionId:teacherSessionId,order,className:$('className').value.trim(),maxNo,excluded:ex,question:q,options:opts,maxVotes:Number($('maxVotes').value),allowSame:$('allowSame').value==='yes',status:'open',published:false,createdAt:now};
   await set(ref(db,`rooms/${code}/meta`),meta);
   if(previousRoom&&previousRoom!==code){await update(ref(db,`rooms/${previousRoom}/meta`),{nextRoom:code,nextStartedAt:now});}
-  teacherRoom=code;localStorage.setItem('classvote_teacher_room',code);subscribeTeacher(code);switchTeacher('live');
+  teacherRoom=code;if(!teacherHistoryRooms.includes(code))teacherHistoryRooms.push(code);localStorage.setItem('classvote_teacher_room',code);subscribeTeacher(code);switchTeacher('live');
 }
 
 function switchTeacher(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===tab));['setup','live','result'].forEach(x=>$('t-'+x).classList.toggle('hidden',x!==tab));if(tab==='result')loadTeacherHistory()}
@@ -284,14 +284,19 @@ function resultHtml(meta,c){const total=c.reduce((a,b)=>a+b,0)||1;return meta.op
 function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]))}
 async function loadTeacherHistory(){
   const list=$('historyList'); if(!list)return;
-  if(!teacherSessionId){list.innerHTML='<div class="muted">この授業の履歴はまだありません。</div>';return}
-  const snap=await get(ref(db,'rooms')); if(!snap.exists()){list.innerHTML='<div class="muted">履歴はまだありません。</div>';return}
-  const rooms=snap.val();
-  const items=Object.entries(rooms)
-    .filter(([code,r])=>r?.meta?.teacherUid===uid&&r?.meta?.sessionId===teacherSessionId)
-    .map(([code,r])=>({code,...r}))
-    .sort((a,b)=>(a.meta?.order||0)-(b.meta?.order||0));
-  if(!items.length){list.innerHTML='<div class="muted">この授業の履歴はまだありません。</div>';return}
+  if(!teacherHistoryRooms.length){list.innerHTML='<div class="muted">この授業の履歴はまだありません。</div>';return}
+  const items=[];
+  for(const code of teacherHistoryRooms){
+    try{
+      const snap=await get(ref(db,`rooms/${code}`));
+      if(!snap.exists())continue;
+      const r=snap.val();
+      if(r?.meta?.teacherUid!==uid)continue;
+      items.push({code,...r});
+    }catch(e){console.error('履歴取得エラー',code,e)}
+  }
+  items.sort((a,b)=>(a.meta?.order||0)-(b.meta?.order||0));
+  if(!items.length){list.innerHTML='<div class="muted">履歴を取得できませんでした。</div>';return}
   list.innerHTML=items.map((r,idx)=>{
     const m=r.meta; const c=counts(m,r.votes); const total=c.reduce((a,b)=>a+b,0);
     const detail=activeNumbers(m.maxNo,m.excluded||[]).map(n=>{
@@ -321,7 +326,6 @@ async function loadTeacherHistory(){
     const id='history-detail-'+b.dataset.historyDetail; $(id).classList.toggle('hidden');
   });
 }
-
 
 function subscribeTeacher(code){if(roomUnsub)roomUnsub();roomUnsub=onValue(ref(db,`rooms/${code}`),snap=>{if(!snap.exists())return;const r=snap.val(),m=r.meta; if(m.teacherUid!==uid){alert('教師権限がありません');return}
   $('liveQuestion').textContent=m.question;$('roomCode').textContent=code;renderJoinQr(code);$('liveStatus').textContent=m.status==='open'?'🟢 受付中':'🔒 締切';
