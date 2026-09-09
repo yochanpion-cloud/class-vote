@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <title>Class Vote</title>
-  <!-- Class Vote Ver.1.3: 連続投票で生徒端末を自動的に次の投票へ移動 -->
+  <!-- Class Vote Ver.1.4: クラス設定の保存・呼び出し対応 -->
   <style>
     :root{--bg:#f6f7fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--danger:#dc2626}
     *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
@@ -48,6 +48,15 @@
           <div class="col"><div class="label">クラス名</div><input id="className" placeholder="例：3年1組"></div>
           <div class="col"><div class="label">最大出席番号</div><input id="maxNo" type="number" min="1" max="60" value="35"></div>
         </div>
+        <div class="row" style="margin-top:12px;align-items:end">
+          <div class="col"><div class="label">保存済みクラス</div><select id="classPreset"><option value="">保存済みクラスを選択</option></select></div>
+          <div class="row" style="gap:8px;align-items:end">
+            <button class="btn ghost" id="loadClassPreset">読み込む</button>
+            <button class="btn primary" id="saveClassPreset">現在の設定を保存</button>
+            <button class="btn danger" id="deleteClassPreset">削除</button>
+          </div>
+        </div>
+        <div id="classPresetMsg" class="help" style="margin-top:8px"></div>
         <div class="label" style="margin-top:14px">恒常的な対象外・本日の欠席</div>
         <div id="excludeGrid" class="number-grid"></div>
         <div class="help" style="margin-top:8px">タップした番号は投票対象から除外します。</div>
@@ -161,7 +170,7 @@ async function init(){
 init().catch(e=>{$('conn').textContent='接続エラー';console.error(e)});
 
 function show(id){['boot','teacher','student'].forEach(x=>$(x).classList.add('hidden'));$(id).classList.remove('hidden')}
-$('goTeacher').onclick=()=>{show('teacher');mode='teacher';renderExcludes();ensureOptions()};
+$('goTeacher').onclick=()=>{show('teacher');mode='teacher';renderExcludes();ensureOptions();renderClassPresets()};
 $('goStudent').onclick=()=>{show('student');mode='student'};
 applyJoinFromUrl();
 
@@ -171,6 +180,40 @@ $('addOption').onclick=()=>addOption('');
 $('maxNo').oninput=renderExcludes;
 let excludes=new Set();
 function renderExcludes(){const max=Math.max(1,Math.min(60,Number($('maxNo').value)||35));$('excludeGrid').innerHTML='';for(let i=1;i<=max;i++){const b=document.createElement('button');b.className='num'+(excludes.has(i)?' off':'');b.textContent=i;b.onclick=()=>{excludes.has(i)?excludes.delete(i):excludes.add(i);renderExcludes()};$('excludeGrid').appendChild(b)}}
+
+const CLASS_PRESET_KEY='classvote_class_presets_v1';
+function getClassPresets(){
+  try{return JSON.parse(localStorage.getItem(CLASS_PRESET_KEY)||'[]')}catch(e){return []}
+}
+function setClassPresets(items){localStorage.setItem(CLASS_PRESET_KEY,JSON.stringify(items))}
+function renderClassPresets(selectedName=''){
+  const sel=$('classPreset'); if(!sel)return;
+  const items=getClassPresets();
+  sel.innerHTML='<option value="">保存済みクラスを選択</option>'+items.map(x=>`<option value="${esc(x.name)}">${esc(x.name)}</option>`).join('');
+  if(selectedName)sel.value=selectedName;
+}
+function showPresetMsg(msg){$('classPresetMsg').textContent=msg;setTimeout(()=>{if($('classPresetMsg').textContent===msg)$('classPresetMsg').textContent=''},2200)}
+$('saveClassPreset').onclick=()=>{
+  const name=$('className').value.trim();
+  if(!name){showPresetMsg('クラス名を入力してから保存してください');return}
+  const maxNo=Math.max(1,Math.min(60,Number($('maxNo').value)||35));
+  const excluded=[...excludes].filter(n=>n<=maxNo).sort((a,b)=>a-b);
+  const items=getClassPresets(); const i=items.findIndex(x=>x.name===name);
+  const data={name,maxNo,excluded,updatedAt:Date.now()};
+  if(i>=0)items[i]=data;else items.push(data);
+  items.sort((a,b)=>a.name.localeCompare(b.name,'ja'));
+  setClassPresets(items);renderClassPresets(name);showPresetMsg(`「${name}」を保存しました`);
+};
+$('loadClassPreset').onclick=()=>{
+  const name=$('classPreset').value;if(!name){showPresetMsg('保存済みクラスを選択してください');return}
+  const data=getClassPresets().find(x=>x.name===name);if(!data)return;
+  $('className').value=data.name;$('maxNo').value=data.maxNo;excludes=new Set(data.excluded||[]);renderExcludes();showPresetMsg(`「${name}」を読み込みました`);
+};
+$('deleteClassPreset').onclick=()=>{
+  const name=$('classPreset').value;if(!name){showPresetMsg('削除するクラスを選択してください');return}
+  const items=getClassPresets().filter(x=>x.name!==name);setClassPresets(items);renderClassPresets();showPresetMsg(`「${name}」を削除しました`);
+};
+$('classPreset').onchange=()=>{if($('classPreset').value)$('loadClassPreset').click()};
 
 function randCode(){return String(Math.floor(1000+Math.random()*9000))}
 async function uniqueCode(){for(let i=0;i<20;i++){const c=randCode();const s=await get(ref(db,`rooms/${c}/meta`));if(!s.exists())return c}throw new Error('コード生成失敗')}
