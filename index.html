@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <title>Class Vote</title>
-  <!-- Class Vote Ver.1.5: 恒常的対象外/本日の欠席を分離・教師専用個別回答を見やすく強化 -->
+  <!-- Class Vote Ver.1.6: 授業内投票履歴・過去結果/個別回答の教師向け振り返り -->
   <style>
     :root{--bg:#f6f7fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--danger:#dc2626}
     *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
@@ -27,6 +27,12 @@
 .detail-card .n{font-size:18px;font-weight:900;margin-bottom:6px}
 .detail-card .ans{font-weight:800}
 .detail-card.pending{background:#f8fafc;color:var(--muted)}
+.history-list{display:grid;gap:10px}
+.history-item{border:1px solid var(--line);border-radius:14px;padding:14px;background:#fff}
+.history-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.history-q{font-weight:900;font-size:18px}
+.history-actions{display:flex;gap:8px;flex-wrap:wrap}
+.history-panel{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -113,6 +119,11 @@
     <div id="t-result" class="hidden">
       <div class="card"><div class="hero" id="resultQuestion"></div><div id="finalResults" style="margin-top:18px"></div></div>
       <div class="card"><button class="btn secondary" id="newVote">🆕 次の投票を作る</button></div>
+      <div class="card">
+        <div class="hero">この授業の投票履歴</div>
+        <div class="help" style="margin:8px 0 12px">過去の結果と個別回答を教師だけ振り返れます。</div>
+        <div id="historyList" class="history-list"></div>
+      </div>
     </div>
   </section>
 
@@ -171,7 +182,7 @@ function applyJoinFromUrl(){
   setTimeout(()=>$('studentNo').focus(),150);
   return true;
 }
-let app,auth,db,uid=null,mode=null,currentRoom=null,roomUnsub=null,teacherRoom=null;
+let app,auth,db,uid=null,mode=null,currentRoom=null,roomUnsub=null,teacherRoom=null; let teacherSessionId=null;
 const cfgReady=firebaseConfig && firebaseConfig.apiKey && !String(firebaseConfig.apiKey).includes('PASTE_');
 if(!cfgReady) $('configWarn').classList.remove('hidden');
 
@@ -253,18 +264,64 @@ $('createVote').onclick=async()=>{
   if(!q||opts.length<2){alert('質問と2つ以上の選択肢を入力してください');return}
   const previousRoom=teacherRoom;
   const code=await uniqueCode();const maxNo=Number($('maxNo').value)||35;const ex=[...new Set([...excludes,...absences])].sort((a,b)=>a-b);const now=Date.now();
-  const meta={code,teacherUid:uid,className:$('className').value.trim(),maxNo,excluded:ex,question:q,options:opts,maxVotes:Number($('maxVotes').value),allowSame:$('allowSame').value==='yes',status:'open',published:false,createdAt:now};
+  if(!teacherSessionId) teacherSessionId=String(now)+'_'+Math.random().toString(36).slice(2,8);
+  let order=1;
+  if(previousRoom){
+    const ps=await get(ref(db,`rooms/${previousRoom}/meta/order`));
+    if(ps.exists()) order=(Number(ps.val())||1)+1;
+  }
+  const meta={code,teacherUid:uid,sessionId:teacherSessionId,order,className:$('className').value.trim(),maxNo,excluded:ex,question:q,options:opts,maxVotes:Number($('maxVotes').value),allowSame:$('allowSame').value==='yes',status:'open',published:false,createdAt:now};
   await set(ref(db,`rooms/${code}/meta`),meta);
   if(previousRoom&&previousRoom!==code){await update(ref(db,`rooms/${previousRoom}/meta`),{nextRoom:code,nextStartedAt:now});}
   teacherRoom=code;localStorage.setItem('classvote_teacher_room',code);subscribeTeacher(code);switchTeacher('live');
 }
 
-function switchTeacher(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===tab));['setup','live','result'].forEach(x=>$('t-'+x).classList.toggle('hidden',x!==tab))}
+function switchTeacher(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===tab));['setup','live','result'].forEach(x=>$('t-'+x).classList.toggle('hidden',x!==tab));if(tab==='result')loadTeacherHistory()}
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>switchTeacher(b.dataset.t));
 
 function counts(meta,votes){const c=Array(meta.options.length).fill(0);if(votes)Object.values(votes).forEach(slots=>{if(slots)Object.values(slots).forEach(v=>{if(Number.isInteger(v)&&c[v]!=null)c[v]++})});return c}
 function resultHtml(meta,c){const total=c.reduce((a,b)=>a+b,0)||1;return meta.options.map((o,i)=>{const p=Math.round(c[i]/total*100);return `<div class="result-row"><div class="result-head"><span>${esc(o)}</span><span>${c[i]}票・${p}%</span></div><div class="bar"><span style="width:${p}%"></span></div></div>`}).join('')}
 function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]))}
+async function loadTeacherHistory(){
+  const list=$('historyList'); if(!list)return;
+  if(!teacherSessionId){list.innerHTML='<div class="muted">この授業の履歴はまだありません。</div>';return}
+  const snap=await get(ref(db,'rooms')); if(!snap.exists()){list.innerHTML='<div class="muted">履歴はまだありません。</div>';return}
+  const rooms=snap.val();
+  const items=Object.entries(rooms)
+    .filter(([code,r])=>r?.meta?.teacherUid===uid&&r?.meta?.sessionId===teacherSessionId)
+    .map(([code,r])=>({code,...r}))
+    .sort((a,b)=>(a.meta?.order||0)-(b.meta?.order||0));
+  if(!items.length){list.innerHTML='<div class="muted">この授業の履歴はまだありません。</div>';return}
+  list.innerHTML=items.map((r,idx)=>{
+    const m=r.meta; const c=counts(m,r.votes); const total=c.reduce((a,b)=>a+b,0);
+    const detail=activeNumbers(m.maxNo,m.excluded||[]).map(n=>{
+      const vv=r.votes?.[n]?Object.values(r.votes[n]):[];
+      const ans=vv.length?vv.map(i=>esc(m.options[i]??'')).join(' / '):'未投票';
+      return `<tr><td>${n}</td><td>${vv.length?'投票済':'未投票'}</td><td>${ans}</td></tr>`;
+    }).join('');
+    return `<div class="history-item">
+      <div class="history-top">
+        <div><div class="badge">Q${idx+1}</div><div class="history-q">${esc(m.question)}</div><div class="help">合計 ${total} 票</div></div>
+        <div class="history-actions">
+          <button class="btn ghost" data-history-result="${r.code}">結果を見る</button>
+          <button class="btn ghost" data-history-detail="${r.code}">個別回答を見る</button>
+        </div>
+      </div>
+      <div id="history-result-${r.code}" class="history-panel hidden">${resultHtml(m,c)}</div>
+      <div id="history-detail-${r.code}" class="history-panel hidden">
+        <div class="help" style="margin-bottom:8px">🔐 教師のみ表示</div>
+        <div class="scroll"><table><thead><tr><th>番号</th><th>状態</th><th>回答</th></tr></thead><tbody>${detail}</tbody></table></div>
+      </div>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('[data-history-result]').forEach(b=>b.onclick=()=>{
+    const id='history-result-'+b.dataset.historyResult; $(id).classList.toggle('hidden');
+  });
+  list.querySelectorAll('[data-history-detail]').forEach(b=>b.onclick=()=>{
+    const id='history-detail-'+b.dataset.historyDetail; $(id).classList.toggle('hidden');
+  });
+}
+
 
 function subscribeTeacher(code){if(roomUnsub)roomUnsub();roomUnsub=onValue(ref(db,`rooms/${code}`),snap=>{if(!snap.exists())return;const r=snap.val(),m=r.meta; if(m.teacherUid!==uid){alert('教師権限がありません');return}
   $('liveQuestion').textContent=m.question;$('roomCode').textContent=code;renderJoinQr(code);$('liveStatus').textContent=m.status==='open'?'🟢 受付中':'🔒 締切';
@@ -272,7 +329,7 @@ function subscribeTeacher(code){if(roomUnsub)roomUnsub();roomUnsub=onValue(ref(d
   $('progress').textContent=`${voted.length} / ${act.length} 人`;$('progressBar').style.width=`${act.length?voted.length/act.length*100:0}%`;$('notVoted').innerHTML=not.length?not.map(n=>`<div class="num fixed">${n}</div>`).join(''):'<div class="callout success">全員投票済み！</div>';
   const c=counts(m,r.votes);$('liveResults').innerHTML=resultHtml(m,c);$('detailBody').innerHTML=act.map(n=>{const vv=r.votes?.[n]?Object.values(r.votes[n]):[];return `<tr><td>${n}</td><td>${vv.length?'投票済':'未投票'}</td><td>${vv.map(i=>esc(m.options[i]??'')).join(' / ')}</td></tr>`}).join('');
   if($('detailCards')) $('detailCards').innerHTML=act.map(n=>{const vv=r.votes?.[n]?Object.values(r.votes[n]):[];const ans=vv.length?vv.map(i=>esc(m.options[i]??'')).join(' / '):'未投票';return `<div class="detail-card ${vv.length?'':'pending'}"><div class="n">${n}番</div><div class="ans">${ans}</div></div>`}).join('');
-  $('resultQuestion').textContent=m.question;$('finalResults').innerHTML=resultHtml(m,c);if(m.published)switchTeacher('result');
+  $('resultQuestion').textContent=m.question;$('finalResults').innerHTML=resultHtml(m,c);if(m.published){switchTeacher('result');loadTeacherHistory();}
 })}
 async function teacherUpdate(patch){if(!teacherRoom)return;await update(ref(db,`rooms/${teacherRoom}/meta`),patch)}
 $('closeVote').onclick=()=>teacherUpdate({status:'closed'});$('reopenVote').onclick=()=>teacherUpdate({status:'open'});$('publishVote').onclick=async()=>{if(!teacherRoom)return;const snap=await get(ref(db,`rooms/${teacherRoom}`));if(!snap.exists())return;const r=snap.val(),m=r.meta;const c=counts(m,r.votes);await set(ref(db,`rooms/${teacherRoom}/results`),{counts:c,totalVotes:c.reduce((a,b)=>a+b,0),publishedAt:Date.now()});await teacherUpdate({status:'closed',published:true});};
