@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <title>Class Vote</title>
-  <!-- Class Vote Ver.1.4: クラス設定の保存・呼び出し対応 -->
+  <!-- Class Vote Ver.1.5: 恒常的対象外/本日の欠席を分離・教師専用個別回答を見やすく強化 -->
   <style>
     :root{--bg:#f6f7fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--danger:#dc2626}
     *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
@@ -22,7 +22,12 @@
 .qr-wrap{background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px;display:inline-flex;flex-direction:column;align-items:center;gap:8px}
 #joinQr{width:220px;height:220px;display:block}.qr-label{font-size:13px;color:var(--muted);font-weight:700}
 @media(max-width:640px){.wrap{padding:12px}.brand{font-size:24px}.hero{font-size:28px}.bigcode{font-size:42px}.student-opt{font-size:20px}.top{align-items:flex-start}#joinQr{width:190px;height:190px}}
-  </style>
+  .detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.detail-card{border:1px solid var(--line);border-radius:14px;padding:12px;background:#fff}
+.detail-card .n{font-size:18px;font-weight:900;margin-bottom:6px}
+.detail-card .ans{font-weight:800}
+.detail-card.pending{background:#f8fafc;color:var(--muted)}
+</style>
 </head>
 <body>
 <div class="wrap">
@@ -57,9 +62,12 @@
           </div>
         </div>
         <div id="classPresetMsg" class="help" style="margin-top:8px"></div>
-        <div class="label" style="margin-top:14px">恒常的な対象外・本日の欠席</div>
+        <div class="label" style="margin-top:14px">恒常的な対象外</div>
         <div id="excludeGrid" class="number-grid"></div>
-        <div class="help" style="margin-top:8px">タップした番号は投票対象から除外します。</div>
+        <div class="help" style="margin-top:8px">クラス設定として保存されます。</div>
+        <div class="label" style="margin-top:18px">本日の欠席</div>
+        <div id="absenceGrid" class="number-grid"></div>
+        <div class="help" style="margin-top:8px">この授業だけ投票対象から除外します。クラス設定には保存されません。</div>
       </div>
 
       <div class="card">
@@ -94,7 +102,12 @@
       <div class="card">
         <div class="row"><button class="btn danger" id="closeVote">🔒 投票を締め切る</button><button class="btn ghost" id="reopenVote">🔄 投票を再開</button><button class="btn primary" id="publishVote">📊 結果を公開</button></div>
       </div>
-      <div class="card"><div class="label">個別回答（教師のみ）</div><div class="scroll"><table><thead><tr><th>番号</th><th>状態</th><th>回答</th></tr></thead><tbody id="detailBody"></tbody></table></div></div>
+      <div class="card">
+        <div class="label">🔐 個別回答（教師のみ）</div>
+        <div class="help" style="margin-bottom:10px">生徒側には表示されません。出席番号ごとの回答を教師だけ確認できます。</div>
+        <div id="detailCards" class="detail-grid" style="margin-bottom:14px"></div>
+        <div class="scroll"><table><thead><tr><th>番号</th><th>状態</th><th>回答</th></tr></thead><tbody id="detailBody"></tbody></table></div>
+      </div>
     </div>
 
     <div id="t-result" class="hidden">
@@ -178,8 +191,23 @@ function ensureOptions(){ if($('options').children.length) return; ['賛成','�
 function addOption(v=''){ const row=document.createElement('div');row.className='opt';row.innerHTML=`<input value="${v.replaceAll('"','&quot;')}" placeholder="選択肢"><button class="btn ghost">削除</button>`;row.querySelector('button').onclick=()=>{if($('options').children.length>2) row.remove()};$('options').appendChild(row) }
 $('addOption').onclick=()=>addOption('');
 $('maxNo').oninput=renderExcludes;
-let excludes=new Set();
-function renderExcludes(){const max=Math.max(1,Math.min(60,Number($('maxNo').value)||35));$('excludeGrid').innerHTML='';for(let i=1;i<=max;i++){const b=document.createElement('button');b.className='num'+(excludes.has(i)?' off':'');b.textContent=i;b.onclick=()=>{excludes.has(i)?excludes.delete(i):excludes.add(i);renderExcludes()};$('excludeGrid').appendChild(b)}}
+let excludes=new Set(); let absences=new Set();
+function renderExcludes(){
+  const max=Math.max(1,Math.min(60,Number($('maxNo').value)||35));
+  $('excludeGrid').innerHTML='';
+  if($('absenceGrid')) $('absenceGrid').innerHTML='';
+  for(let i=1;i<=max;i++){
+    const b=document.createElement('button');b.className='num'+(excludes.has(i)?' off':'');b.textContent=i;
+    b.onclick=()=>{excludes.has(i)?excludes.delete(i):excludes.add(i);absences.delete(i);renderExcludes()};
+    $('excludeGrid').appendChild(b);
+    if($('absenceGrid')){
+      const a=document.createElement('button');a.className='num'+(absences.has(i)?' off':'');a.textContent=i;
+      a.disabled=excludes.has(i); if(excludes.has(i))a.classList.add('fixed');
+      a.onclick=()=>{absences.has(i)?absences.delete(i):absences.add(i);renderExcludes()};
+      $('absenceGrid').appendChild(a);
+    }
+  }
+}
 
 const CLASS_PRESET_KEY='classvote_class_presets_v1';
 function getClassPresets(){
@@ -207,7 +235,7 @@ $('saveClassPreset').onclick=()=>{
 $('loadClassPreset').onclick=()=>{
   const name=$('classPreset').value;if(!name){showPresetMsg('保存済みクラスを選択してください');return}
   const data=getClassPresets().find(x=>x.name===name);if(!data)return;
-  $('className').value=data.name;$('maxNo').value=data.maxNo;excludes=new Set(data.excluded||[]);renderExcludes();showPresetMsg(`「${name}」を読み込みました`);
+  $('className').value=data.name;$('maxNo').value=data.maxNo;excludes=new Set(data.excluded||[]);absences=new Set();renderExcludes();showPresetMsg(`「${name}」を読み込みました`);
 };
 $('deleteClassPreset').onclick=()=>{
   const name=$('classPreset').value;if(!name){showPresetMsg('削除するクラスを選択してください');return}
@@ -224,7 +252,7 @@ $('createVote').onclick=async()=>{
   const q=$('question').value.trim();const opts=[...$('options').querySelectorAll('input')].map(x=>x.value.trim()).filter(Boolean);
   if(!q||opts.length<2){alert('質問と2つ以上の選択肢を入力してください');return}
   const previousRoom=teacherRoom;
-  const code=await uniqueCode();const maxNo=Number($('maxNo').value)||35;const ex=[...excludes].sort((a,b)=>a-b);const now=Date.now();
+  const code=await uniqueCode();const maxNo=Number($('maxNo').value)||35;const ex=[...new Set([...excludes,...absences])].sort((a,b)=>a-b);const now=Date.now();
   const meta={code,teacherUid:uid,className:$('className').value.trim(),maxNo,excluded:ex,question:q,options:opts,maxVotes:Number($('maxVotes').value),allowSame:$('allowSame').value==='yes',status:'open',published:false,createdAt:now};
   await set(ref(db,`rooms/${code}/meta`),meta);
   if(previousRoom&&previousRoom!==code){await update(ref(db,`rooms/${previousRoom}/meta`),{nextRoom:code,nextStartedAt:now});}
@@ -243,6 +271,7 @@ function subscribeTeacher(code){if(roomUnsub)roomUnsub();roomUnsub=onValue(ref(d
   const act=activeNumbers(m.maxNo,m.excluded||[]);const part=r.participants||{};const voted=act.filter(n=>r.votes&&r.votes[n]&&Object.keys(r.votes[n]).length>0);const not=act.filter(n=>!voted.includes(n));
   $('progress').textContent=`${voted.length} / ${act.length} 人`;$('progressBar').style.width=`${act.length?voted.length/act.length*100:0}%`;$('notVoted').innerHTML=not.length?not.map(n=>`<div class="num fixed">${n}</div>`).join(''):'<div class="callout success">全員投票済み！</div>';
   const c=counts(m,r.votes);$('liveResults').innerHTML=resultHtml(m,c);$('detailBody').innerHTML=act.map(n=>{const vv=r.votes?.[n]?Object.values(r.votes[n]):[];return `<tr><td>${n}</td><td>${vv.length?'投票済':'未投票'}</td><td>${vv.map(i=>esc(m.options[i]??'')).join(' / ')}</td></tr>`}).join('');
+  if($('detailCards')) $('detailCards').innerHTML=act.map(n=>{const vv=r.votes?.[n]?Object.values(r.votes[n]):[];const ans=vv.length?vv.map(i=>esc(m.options[i]??'')).join(' / '):'未投票';return `<div class="detail-card ${vv.length?'':'pending'}"><div class="n">${n}番</div><div class="ans">${ans}</div></div>`}).join('');
   $('resultQuestion').textContent=m.question;$('finalResults').innerHTML=resultHtml(m,c);if(m.published)switchTeacher('result');
 })}
 async function teacherUpdate(patch){if(!teacherRoom)return;await update(ref(db,`rooms/${teacherRoom}/meta`),patch)}
