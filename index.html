@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <meta name="theme-color" content="#0f172a" />
   <title>Class Vote</title>
-  <!-- Class Vote Ver.1.2: QR参加時の参加ボタン不具合修正 -->
+  <!-- Class Vote Ver.1.3: 連続投票で生徒端末を自動的に次の投票へ移動 -->
   <style>
     :root{--bg:#f6f7fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--danger:#dc2626}
     *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
@@ -180,9 +180,12 @@ $('createVote').onclick=async()=>{
   if(!cfgReady||!uid){alert('Firebase設定または接続を確認してください');return}
   const q=$('question').value.trim();const opts=[...$('options').querySelectorAll('input')].map(x=>x.value.trim()).filter(Boolean);
   if(!q||opts.length<2){alert('質問と2つ以上の選択肢を入力してください');return}
+  const previousRoom=teacherRoom;
   const code=await uniqueCode();const maxNo=Number($('maxNo').value)||35;const ex=[...excludes].sort((a,b)=>a-b);const now=Date.now();
   const meta={code,teacherUid:uid,className:$('className').value.trim(),maxNo,excluded:ex,question:q,options:opts,maxVotes:Number($('maxVotes').value),allowSame:$('allowSame').value==='yes',status:'open',published:false,createdAt:now};
-  await set(ref(db,`rooms/${code}/meta`),meta);teacherRoom=code;localStorage.setItem('classvote_teacher_room',code);subscribeTeacher(code);switchTeacher('live');
+  await set(ref(db,`rooms/${code}/meta`),meta);
+  if(previousRoom&&previousRoom!==code){await update(ref(db,`rooms/${previousRoom}/meta`),{nextRoom:code,nextStartedAt:now});}
+  teacherRoom=code;localStorage.setItem('classvote_teacher_room',code);subscribeTeacher(code);switchTeacher('live');
 }
 
 function switchTeacher(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===tab));['setup','live','result'].forEach(x=>$('t-'+x).classList.toggle('hidden',x!==tab))}
@@ -201,7 +204,7 @@ function subscribeTeacher(code){if(roomUnsub)roomUnsub();roomUnsub=onValue(ref(d
 })}
 async function teacherUpdate(patch){if(!teacherRoom)return;await update(ref(db,`rooms/${teacherRoom}/meta`),patch)}
 $('closeVote').onclick=()=>teacherUpdate({status:'closed'});$('reopenVote').onclick=()=>teacherUpdate({status:'open'});$('publishVote').onclick=async()=>{if(!teacherRoom)return;const snap=await get(ref(db,`rooms/${teacherRoom}`));if(!snap.exists())return;const r=snap.val(),m=r.meta;const c=counts(m,r.votes);await set(ref(db,`rooms/${teacherRoom}/results`),{counts:c,totalVotes:c.reduce((a,b)=>a+b,0),publishedAt:Date.now()});await teacherUpdate({status:'closed',published:true});};
-$('newVote').onclick=()=>{teacherRoom=null;switchTeacher('setup')};
+$('newVote').onclick=()=>{$('question').value='';switchTeacher('setup')};
 
 $('joinVote').onclick=async()=>{
   if(!cfgReady||!uid){$('joinMsg').textContent='Firebase設定または接続を確認してください';return}
@@ -212,6 +215,29 @@ $('joinVote').onclick=async()=>{
   currentRoom={code,no};$('s-join').classList.add('hidden');$('s-vote').classList.remove('hidden');subscribeStudent(code,no)
 }
 
+let studentMoving=false;
+async function moveStudentToRoom(nextCode,no){
+  if(studentMoving||currentRoom?.code===nextCode)return;
+  studentMoving=true;
+  try{
+    $('sStatus').textContent='🔄 次の投票へ移動中';
+    const snap=await get(ref(db,`rooms/${nextCode}/meta`));
+    if(!snap.exists())throw new Error('次の投票が見つかりません');
+    const m=snap.val();
+    if(no<1||no>m.maxNo||(m.excluded||[]).includes(no))throw new Error('次の投票ではこの出席番号は対象外です');
+    const claim=ref(db,`rooms/${nextCode}/participants/${no}`);
+    const tr=await runTransaction(claim,cur=>cur==null||cur===uid?uid:undefined);
+    if(!tr.committed||tr.snapshot.val()!==uid)throw new Error('次の投票でその出席番号は別の端末で使用中です');
+    currentRoom={code:nextCode,no};
+    subscribeStudent(nextCode,no);
+  }catch(e){
+    console.error(e);
+    $('sStatus').textContent='⚠️ 次の投票へ移動できません';
+    $('voteMsg').textContent=e.message||'次の投票への移動に失敗しました';
+    $('voteMsg').classList.remove('hidden');
+  }finally{studentMoving=false;}
+}
+
 function subscribeStudent(code,no){
   if(roomUnsub)roomUnsub();
   let meta=null,my={},resultCounts=null;const unsubs=[];
@@ -219,7 +245,13 @@ function subscribeStudent(code,no){
     $('sOptions').innerHTML='';meta.options.forEach((o,i)=>{const b=document.createElement('button');b.className='student-opt';b.textContent=o;const duplicate=!meta.allowSame&&vals.includes(i);b.disabled=meta.status!=='open'||rem<=0||duplicate;b.onclick=()=>castVote(code,no,i,meta);$('sOptions').appendChild(b)});
     $('waiting').classList.toggle('hidden',!(rem===0&&!meta.published));$('sResult').classList.toggle('hidden',!meta.published);if(meta.published&&resultCounts)$('sResults').innerHTML=resultHtml(meta,resultCounts);
   };
-  unsubs.push(onValue(ref(db,`rooms/${code}/meta`),snap=>{if(!snap.exists())return;meta=snap.val();render();if(meta.published&&!resultCounts){get(ref(db,`rooms/${code}/results/counts`)).then(s=>{if(s.exists()){resultCounts=s.val();render()}}).catch(console.error)}}));
+  unsubs.push(onValue(ref(db,`rooms/${code}/meta`),snap=>{
+    if(!snap.exists())return;
+    const nextMeta=snap.val();
+    if(nextMeta.nextRoom&&nextMeta.nextRoom!==code){moveStudentToRoom(nextMeta.nextRoom,no);return}
+    meta=nextMeta;render();
+    if(meta.published&&!resultCounts){get(ref(db,`rooms/${code}/results/counts`)).then(s=>{if(s.exists()){resultCounts=s.val();render()}}).catch(console.error)}
+  }));
   unsubs.push(onValue(ref(db,`rooms/${code}/votes/${no}`),snap=>{my=snap.val()||{};render()}));
   roomUnsub=()=>unsubs.forEach(fn=>fn());
 }
