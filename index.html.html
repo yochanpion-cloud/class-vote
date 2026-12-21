@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Class Vote</title>
+  <!-- Class Vote Ver.1.6.3: 選択肢の一括貼り付け -->
+  <style>
+    :root{--bg:#f6f7fb;--card:#fff;--ink:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#2563eb;--ok:#16a34a;--warn:#d97706;--danger:#dc2626}
+    *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
+    button,input,select,textarea{font:inherit} button{cursor:pointer}.wrap{max-width:980px;margin:auto;padding:18px}.top{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}.brand{font-size:28px;font-weight:800}.badge{padding:6px 10px;border-radius:999px;background:#e2e8f0;font-size:13px}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:0 6px 20px rgba(15,23,42,.05);margin-bottom:14px}.row{display:flex;gap:12px;flex-wrap:wrap}.col{flex:1 1 260px}.label{font-weight:700;margin-bottom:6px}.help{font-size:13px;color:var(--muted)}
+    input,select,textarea{width:100%;border:1px solid #cbd5e1;border-radius:12px;padding:12px;background:#fff}textarea{min-height:86px;resize:vertical}.btn{border:0;border-radius:12px;padding:12px 16px;font-weight:800}.primary{background:var(--accent);color:#fff}.secondary{background:#e2e8f0}.danger{background:var(--danger);color:#fff}.ok{background:var(--ok);color:#fff}.ghost{background:#fff;border:1px solid var(--line)}
+    .hero{font-size:34px;font-weight:900;line-height:1.25}.center{text-align:center}.hidden{display:none!important}.options{display:grid;gap:10px}.opt{display:flex;gap:8px;align-items:center}.opt input{flex:1}.opt button{flex:0 0 auto}
+    .number-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(54px,1fr));gap:8px}.num{min-height:50px;border:1px solid var(--line);border-radius:12px;background:#fff;font-weight:800}.num.off{background:#fee2e2;color:#991b1b;border-color:#fecaca}.num.fixed{background:#f1f5f9;color:#94a3b8}
+    .bigcode{font-size:54px;font-weight:900;letter-spacing:8px}.stat{font-size:28px;font-weight:900}.muted{color:var(--muted)}.bar{height:14px;background:#e2e8f0;border-radius:999px;overflow:hidden}.bar>span{display:block;height:100%;background:var(--accent)}
+    .result-row{margin:14px 0}.result-head{display:flex;justify-content:space-between;gap:10px;font-weight:800}.student-opt{width:100%;padding:18px;border:2px solid var(--line);background:#fff;border-radius:16px;font-weight:900;font-size:22px;text-align:left}.student-opt:disabled{opacity:.5}
+    table{width:100%;border-collapse:collapse}th,td{border-bottom:1px solid var(--line);padding:10px;text-align:left;font-size:14px}th{background:#f8fafc;position:sticky;top:0}.scroll{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+    .tabs{display:flex;gap:8px;flex-wrap:wrap}.tab{border:1px solid var(--line);background:#fff;padding:10px 14px;border-radius:999px;font-weight:800}.tab.active{background:var(--ink);color:#fff}.callout{padding:12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe}.warn{background:#fff7ed;border-color:#fed7aa}.success{background:#f0fdf4;border-color:#bbf7d0}
+    .join-box{display:flex;justify-content:center;align-items:center;gap:22px;flex-wrap:wrap;margin-top:16px}
+.qr-wrap{background:#fff;border:1px solid var(--line);border-radius:18px;padding:14px;display:inline-flex;flex-direction:column;align-items:center;gap:8px}
+#joinQr{width:220px;height:220px;display:block}.qr-label{font-size:13px;color:var(--muted);font-weight:700}
+@media(max-width:640px){.wrap{padding:12px}.brand{font-size:24px}.hero{font-size:28px}.bigcode{font-size:42px}.student-opt{font-size:20px}.top{align-items:flex-start}#joinQr{width:190px;height:190px}}
+  .detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.detail-card{border:1px solid var(--line);border-radius:14px;padding:12px;background:#fff}
+.detail-card .n{font-size:18px;font-weight:900;margin-bottom:6px}
+.detail-card .ans{font-weight:800}
+.detail-card.pending{background:#f8fafc;color:var(--muted)}
+.history-list{display:grid;gap:10px}
+.history-item{border:1px solid var(--line);border-radius:14px;padding:14px;background:#fff}
+.history-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.history-q{font-weight:900;font-size:18px}
+.history-actions{display:flex;gap:8px;flex-wrap:wrap}
+.history-panel{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><div><div class="brand">📊 Class Vote</div><div class="help">授業用リアルタイム投票</div></div><div id="conn" class="badge">未接続</div></div>
+
+  <section id="boot" class="card">
+    <div class="hero">使い方を選択</div>
+    <p class="muted">教師は投票を作成。生徒は参加コードで投票します。</p>
+    <div class="row">
+      <button class="btn primary" id="goTeacher">👩‍🏫 教師として使う</button>
+      <button class="btn secondary" id="goStudent">🧑‍🎓 生徒として参加</button>
+    </div>
+    <div id="configWarn" class="callout warn hidden" style="margin-top:14px">Firebase設定が未入力です。<b>firebase-config.js</b> を設定してください。</div>
+  </section>
+
+  <section id="teacher" class="hidden">
+    <div class="tabs card"><button class="tab active" data-t="setup">① 作成</button><button class="tab" data-t="live">② 投票中</button><button class="tab" data-t="result">③ 結果</button></div>
+
+    <div id="t-setup">
+      <div class="card">
+        <div class="hero">クラス設定</div>
+        <div class="row" style="margin-top:14px">
+          <div class="col"><div class="label">クラス名</div><input id="className" placeholder="例：3年1組"></div>
+          <div class="col"><div class="label">最大出席番号</div><input id="maxNo" type="number" min="1" max="60" value="35"></div>
+        </div>
+        <div class="row" style="margin-top:12px;align-items:end">
+          <div class="col"><div class="label">保存済みクラス</div><select id="classPreset"><option value="">保存済みクラスを選択</option></select></div>
+          <div class="row" style="gap:8px;align-items:end">
+            <button class="btn ghost" id="loadClassPreset">読み込む</button>
+            <button class="btn primary" id="saveClassPreset">現在の設定を保存</button>
+            <button class="btn danger" id="deleteClassPreset">削除</button>
+          </div>
+        </div>
+        <div id="classPresetMsg" class="help" style="margin-top:8px"></div>
+        <div class="label" style="margin-top:14px">恒常的な対象外</div>
+        <div id="excludeGrid" class="number-grid"></div>
+        <div class="help" style="margin-top:8px">クラス設定として保存されます。</div>
+        <div class="label" style="margin-top:18px">本日の欠席</div>
+        <div id="absenceGrid" class="number-grid"></div>
+        <div class="help" style="margin-top:8px">この授業だけ投票対象から除外します。クラス設定には保存されません。</div>
+      </div>
+
+      <div class="card">
+        <div class="hero">投票を作る</div>
+        <div class="label" style="margin-top:14px">質問</div><textarea id="question" placeholder="例：学校にスマートフォンを持ち込めるようにすべき？"></textarea>
+        <div class="row" style="margin-top:12px">
+          <div class="col"><div class="label">1人あたりの投票数</div><select id="maxVotes"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+          <div class="col"><div class="label">同じ選択肢への複数票</div><select id="allowSame"><option value="no">不可</option><option value="yes">可</option></select></div>
+        </div>
+        <div class="label" style="margin-top:14px">選択肢</div>
+        <div id="options" class="options"></div>
+        <button class="btn ghost" id="addOption" style="margin-top:10px">＋ 選択肢を追加</button>
+        <button class="btn ghost" id="bulkToggle" style="margin-top:10px" aria-expanded="false">📋 選択肢を一括貼り付け</button>
+        <div id="bulkPanel" class="callout hidden" style="margin-top:12px">
+          <div class="label">Excelからコピーした選択肢を貼り付け</div>
+          <div class="help">1セルにつき1選択肢（縦・横どちらも可）。空白は除外します。現在の選択肢は置き換わります。</div>
+          <textarea id="bulkText" rows="6" placeholder="賛成&#10;反対&#10;どちらともいえない" style="margin:10px 0"></textarea>
+          <div class="row"><button class="btn primary" id="bulkApply">選択肢に反映</button><button class="btn ghost" id="bulkCancel">キャンセル</button></div>
+          <div id="bulkMsg" class="help" role="status" style="margin-top:8px"></div>
+        </div>
+        <div style="margin-top:18px"><button class="btn primary" id="createVote">🟢 投票を開始</button></div>
+      </div>
+    </div>
+
+    <div id="t-live" class="hidden">
+      <div class="card center">
+        <div class="badge" id="liveStatus">受付中</div>
+        <div class="hero" id="liveQuestion" style="margin:14px 0"></div>
+        <div class="join-box">
+          <div><div class="bigcode" id="roomCode"></div><div class="help">参加コード</div></div>
+          <div class="qr-wrap"><canvas id="joinQr" width="220" height="220"></canvas><div class="qr-label">生徒はQRコードを読み取って参加</div></div>
+        </div>
+        <div class="stat" id="progress" style="margin-top:18px">0 / 0 人</div>
+        <div class="bar"><span id="progressBar" style="width:0%"></span></div>
+      </div>
+      <div class="row">
+        <div class="card col"><div class="label">未投票</div><div id="notVoted" class="number-grid"></div></div>
+        <div class="card col"><div class="label">教師用途中集計</div><div id="liveResults"></div></div>
+      </div>
+      <div class="card">
+        <div class="row"><button class="btn danger" id="closeVote">🔒 投票を締め切る</button><button class="btn ghost" id="reopenVote">🔄 投票を再開</button><button class="btn primary" id="publishVote">📊 結果を公開</button></div>
+      </div>
+      <div class="card">
+        <div class="label">🔐 個別回答（教師のみ）</div>
+        <div class="help" style="margin-bottom:10px">生徒側には表示されません。出席番号ごとの回答を教師だけ確認できます。</div>
+        <div id="detailCards" class="detail-grid" style="margin-bottom:14px"></div>
+        <div class="scroll"><table><thead><tr><th>番号</th><th>状態</th><th>回答</th></tr></thead><tbody id="detailBody"></tbody></table></div>
+      </div>
+    </div>
+
+    <div id="t-result" class="hidden">
+      <div class="card"><div class="hero" id="resultQuestion"></div><div id="finalResults" style="margin-top:18px"></div></div>
+      <div class="card"><button class="btn secondary" id="newVote">🆕 次の投票を作る</button></div>
+      <div class="card">
+        <div class="hero">この授業の投票履歴</div>
+        <div class="help" style="margin:8px 0 12px">過去の結果と個別回答を教師だけ振り返れます。</div>
+        <div id="historyList" class="history-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="student" class="hidden">
+    <div id="s-join" class="card">
+      <div class="hero">投票に参加</div>
+      <div class="label" style="margin-top:14px">参加コード</div><input id="joinCode" inputmode="numeric" maxlength="6" placeholder="例：4821" style="font-size:28px;text-align:center;font-weight:900;letter-spacing:4px">
+      <div id="autoCodeMsg" class="callout success hidden" style="margin-top:10px">QRコードから参加コードを読み込みました。</div>
+      <div class="label" style="margin-top:14px">出席番号</div><input id="studentNo" type="number" min="1" max="60" placeholder="例：12" style="font-size:24px;text-align:center;font-weight:900">
+      <button class="btn primary" id="joinVote" style="margin-top:16px;width:100%">参加する</button>
+      <div id="joinMsg" class="help" style="margin-top:10px"></div>
+    </div>
+
+    <div id="s-vote" class="hidden">
+      <div class="card center"><div class="badge" id="sStatus">投票受付中</div><div class="hero" id="sQuestion" style="margin-top:12px"></div><div id="remain" class="stat" style="margin-top:12px"></div></div>
+      <div class="card"><div id="sOptions" class="options"></div><div id="voteMsg" class="callout success hidden" style="margin-top:14px"></div></div>
+      <div id="waiting" class="card center hidden"><div class="hero">投票完了</div><p class="muted">結果公開までお待ちください。</p></div>
+      <div id="sResult" class="card hidden"><div class="hero">結果</div><div id="sResults" style="margin-top:18px"></div></div>
+    </div>
+  </section>
+</div>
+
+<script type="module">
+const firebaseConfig = {
+  apiKey: "AIzaSyABRaC1TaT3Xp3S74PgiF3L1EqPcRqkvWA",
+  authDomain: "class-vote-adba3.firebaseapp.com",
+  databaseURL: "https://class-vote-adba3-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "class-vote-adba3",
+  storageBucket: "class-vote-adba3.firebasestorage.app",
+  messagingSenderId: "40841801456",
+  appId: "1:40841801456:web:42d5c11193a05503019c35"
+};
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-app.js';
+import { getAuth, signInAnonymously, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-auth.js';
+import { getDatabase, ref, set, get, update, onValue, runTransaction } from 'https://www.gstatic.com/firebasejs/12.2.1/firebase-database.js';
+import QRCode from 'https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm';
+
+const $=id=>document.getElementById(id); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+function studentJoinUrl(code){
+  const u=new URL(window.location.href);
+  u.search=''; u.hash='';
+  u.searchParams.set('join',code);
+  return u.toString();
+}
+async function renderJoinQr(code){
+  const canvas=$('joinQr'); if(!canvas||!code)return;
+  try{await QRCode.toCanvas(canvas,studentJoinUrl(code),{width:220,margin:1,errorCorrectionLevel:'M'});}
+  catch(e){console.error('QRコード生成エラー',e);}
+}
+function applyJoinFromUrl(){
+  const code=new URLSearchParams(window.location.search).get('join');
+  if(!code||!/^\d{4,6}$/.test(code))return false;
+  show('student'); mode='student'; $('joinCode').value=code;
+  $('autoCodeMsg').classList.remove('hidden');
+  setTimeout(()=>$('studentNo').focus(),150);
+  return true;
+}
+let app,auth,db,uid=null,mode=null,currentRoom=null,roomUnsub=null,teacherRoom=null; let teacherSessionId=null; let teacherHistoryRooms=[];
+const cfgReady=firebaseConfig && firebaseConfig.apiKey && !String(firebaseConfig.apiKey).includes('PASTE_');
+if(!cfgReady) $('configWarn').classList.remove('hidden');
+
+async function init(){
+  if(!cfgReady) return;
+  app=initializeApp(firebaseConfig); auth=getAuth(app); db=getDatabase(app); await signInAnonymously(auth);
+  onAuthStateChanged(auth,u=>{if(u){uid=u.uid;$('conn').textContent='接続済み'}})
+}
+init().catch(e=>{$('conn').textContent='接続エラー';console.error(e)});
+
+function show(id){['boot','teacher','student'].forEach(x=>$(x).classList.add('hidden'));$(id).classList.remove('hidden')}
+$('goTeacher').onclick=()=>{show('teacher');mode='teacher';restoreTeacherHistoryRooms();renderExcludes();ensureOptions();renderClassPresets()};
+$('goStudent').onclick=()=>{show('student');mode='student'};
+applyJoinFromUrl();
+
+function ensureOptions(){ if($('options').children.length) return; ['賛成','反対','どちらともいえない'].forEach(v=>addOption(v)); }
+function addOption(v=''){const row=document.createElement('div');row.className='opt';const input=document.createElement('input');input.value=v;input.placeholder='選択肢';const button=document.createElement('button');button.className='btn ghost';button.textContent='削除';button.onclick=()=>{if($('options').children.length>2)row.remove()};row.append(input,button);$('options').appendChild(row)}
+$('addOption').onclick=()=>addOption('');
+function parseBulkOptions(raw){return raw.split(/\r\n|\r|\n|\t/).map(x=>x.trim()).filter(Boolean)}
+function setBulkOpen(open){$('bulkPanel').classList.toggle('hidden',!open);$('bulkToggle').setAttribute('aria-expanded',String(open));if(open)$('bulkText').focus()}
+$('bulkToggle').onclick=()=>setBulkOpen($('bulkPanel').classList.contains('hidden'));
+$('bulkCancel').onclick=()=>{$('bulkText').value='';$('bulkMsg').textContent='';setBulkOpen(false)};
+$('bulkText').oninput=()=>{$('bulkMsg').textContent=`${parseBulkOptions($('bulkText').value).length} 件の選択肢`};
+$('bulkApply').onclick=()=>{const items=parseBulkOptions($('bulkText').value);if(items.length<2){$('bulkMsg').textContent='2つ以上の選択肢を貼り付けてください。';return}if(!confirm(`現在の選択肢を次の ${items.length} 件に置き換えますか？\n\n${items.join('\n')}`))return;$('options').replaceChildren();items.forEach(v=>addOption(v));$('bulkText').value='';$('bulkMsg').textContent='';setBulkOpen(false)};
+
+$('maxNo').oninput=renderExcludes;
+let excludes=new Set(); let absences=new Set();
+function renderExcludes(){
+  const max=Math.max(1,Math.min(60,Number($('maxNo').value)||35));
+  $('excludeGrid').innerHTML='';
+  if($('absenceGrid')) $('absenceGrid').innerHTML='';
+  for(let i=1;i<=max;i++){
+    const b=document.createElement('button');b.className='num'+(excludes.has(i)?' off':'');b.textContent=i;
+    b.onclick=()=>{excludes.has(i)?excludes.delete(i):excludes.add(i);absences.delete(i);renderExcludes()};
+    $('excludeGrid').appendChild(b);
+    if($('absenceGrid')){
+      const a=document.createElement('button');a.className='num'+(absences.has(i)?' off':'');a.textContent=i;
+      a.disabled=excludes.has(i); if(excludes.has(i))a.classList.add('fixed');
+      a.onclick=()=>{absences.has(i)?absences.delete(i):absences.add(i);renderExcludes()};
+      $('absenceGrid').appendChild(a);
+    }
+  }
+}
+
+const CLASS_PRESET_KEY='classvote_class_presets_v1';
+function getClassPresets(){
+  try{return JSON.parse(localStorage.getItem(CLASS_PRESET_KEY)||'[]')}catch(e){return []}
+}
+function setClassPresets(items){localStorage.setItem(CLASS_PRESET_KEY,JSON.stringify(items))}
+const TEACHER_HISTORY_KEY='classvote_teacher_history_v1';
+function saveTeacherHistoryRooms(){
+  try{localStorage.setItem(TEACHER_HISTORY_KEY,JSON.stringify({sessionId:teacherSessionId,rooms:teacherHistoryRooms}))}catch(e){console.error(e)}
+}
+function restoreTeacherHistoryRooms(){
+  try{
+    const d=JSON.parse(localStorage.getItem(TEACHER_HISTORY_KEY)||'null');
+    if(d&&Array.isArray(d.rooms)){teacherSessionId=d.sessionId||null;teacherHistoryRooms=d.rooms.filter(Boolean)}
+  }catch(e){teacherHistoryRooms=[]}
+}
+
+function renderClassPresets(selectedName=''){
+  const sel=$('classPreset'); if(!sel)return;
+  const items=getClassPresets();
+  sel.innerHTML='<option value="">保存済みクラスを選択</option>'+items.map(x=>`<option value="${esc(x.name)}">${esc(x.name)}</option>`).join('');
+  if(selectedName)sel.value=selectedName;
+}
+function showPresetMsg(msg){$('classPresetMsg').textContent=msg;setTimeout(()=>{if($('classPresetMsg').textContent===msg)$('classPresetMsg').textContent=''},2200)}
+$('saveClassPreset').onclick=()=>{
+  const name=$('className').value.trim();
+  if(!name){showPresetMsg('クラス名を入力してから保存してください');return}
+  const maxNo=Math.max(1,Math.min(60,Number($('maxNo').value)||35));
+  const excluded=[...excludes].filter(n=>n<=maxNo).sort((a,b)=>a-b);
+  const items=getClassPresets(); const i=items.findIndex(x=>x.name===name);
+  const data={name,maxNo,excluded,updatedAt:Date.now()};
+  if(i>=0)items[i]=data;else items.push(data);
+  items.sort((a,b)=>a.name.localeCompare(b.name,'ja'));
+  setClassPresets(items);renderClassPresets(name);showPresetMsg(`「${name}」を保存しました`);
+};
+$('loadClassPreset').onclick=()=>{
+  const name=$('classPreset').value;if(!name){showPresetMsg('保存済みクラスを選択してください');return}
+  const data=getClassPresets().find(x=>x.name===name);if(!data)return;
+  $('className').value=data.name;$('maxNo').value=data.maxNo;excludes=new Set(data.excluded||[]);absences=new Set();renderExcludes();showPresetMsg(`「${name}」を読み込みました`);
+};
+$('deleteClassPreset').onclick=()=>{
+  const name=$('classPreset').value;if(!name){showPresetMsg('削除するクラスを選択してください');return}
+  const items=getClassPresets().filter(x=>x.name!==name);setClassPresets(items);renderClassPresets();showPresetMsg(`「${name}」を削除しました`);
+};
+$('classPreset').onchange=()=>{if($('classPreset').value)$('loadClassPreset').click()};
+
+function randCode(){return String(Math.floor(1000+Math.random()*9000))}
+async function uniqueCode(){for(let i=0;i<20;i++){const c=randCode();const s=await get(ref(db,`rooms/${c}/meta`));if(!s.exists())return c}throw new Error('コード生成失敗')}
+function activeNumbers(max,ex){const a=[];for(let i=1;i<=max;i++)if(!ex.includes(i))a.push(i);return a}
+
+$('createVote').onclick=async()=>{
+  if(!cfgReady||!uid){alert('Firebase設定または接続を確認してください');return}
+  const q=$('question').value.trim();const opts=[...$('options').querySelectorAll('input')].map(x=>x.value.trim()).filter(Boolean);
+  if(!q||opts.length<2){alert('質問と2つ以上の選択肢を入力してください');return}
+  const previousRoom=teacherRoom;
+  if(!previousRoom){
+    teacherSessionId=null;
+    teacherHistoryRooms=[];
+  }
+  const code=await uniqueCode();const maxNo=Number($('maxNo').value)||35;const ex=[...new Set([...excludes,...absences])].sort((a,b)=>a-b);const now=Date.now();
+  if(!teacherSessionId) teacherSessionId=String(now)+'_'+Math.random().toString(36).slice(2,8);
+  let order=1;
+  if(previousRoom){
+    const ps=await get(ref(db,`rooms/${previousRoom}/meta/order`));
+    if(ps.exists()) order=(Number(ps.val())||1)+1;
+  }
+  const meta={code,teacherUid:uid,sessionId:teacherSessionId,order,className:$('className').value.trim(),maxNo,excluded:ex,question:q,options:opts,maxVotes:Number($('maxVotes').value),allowSame:$('allowSame').value==='yes',status:'open',published:false,createdAt:now};
+  await set(ref(db,`rooms/${code}/meta`),meta);
+  if(previousRoom&&previousRoom!==code){await update(ref(db,`rooms/${previousRoom}/meta`),{nextRoom:code,nextStartedAt:now});}
+  teacherRoom=code;if(!teacherHistoryRooms.includes(code))teacherHistoryRooms.push(code);saveTeacherHistoryRooms();localStorage.setItem('classvote_teacher_room',code);subscribeTeacher(code);switchTeacher('live');
+}
+
+function switchTeacher(tab){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.t===tab));['setup','live','result'].forEach(x=>$('t-'+x).classList.toggle('hidden',x!==tab));if(tab==='result')loadTeacherHistory()}
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>switchTeacher(b.dataset.t));
+
+function counts(meta,votes){const c=Array(meta.options.length).fill(0);if(votes)Object.values(votes).forEach(slots=>{if(slots)Object.values(slots).forEach(v=>{if(Number.isInteger(v)&&c[v]!=null)c[v]++})});return c}
+function resultHtml(meta,c){const total=c.reduce((a,b)=>a+b,0)||1;return meta.options.map((o,i)=>{const p=Math.round(c[i]/total*100);return `<div class="result-row"><div class="result-head"><span>${esc(o)}</span><span>${c[i]}票・${p}%</span></div><div class="bar"><span style="width:${p}%"></span></div></div>`}).join('')}
+function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]))}
+async function loadTeacherHistory(){
+  const list=$('historyList'); if(!list)return;
+  if(!teacherHistoryRooms.length){restoreTeacherHistoryRooms();if(!teacherHistoryRooms.length){list.innerHTML='<div class="muted">この授業の履歴はまだありません。</div>';return}}
+  const items=[];
+  for(const code of teacherHistoryRooms){
+    try{
+      const snap=await get(ref(db,`rooms/${code}`));
+      if(!snap.exists())continue;
+      const r=snap.val();
+      if(r?.meta?.teacherUid!==uid)continue;
+      items.push({code,...r});
+    }catch(e){console.error('履歴取得エラー',code,e)}
+  }
+  items.sort((a,b)=>(a.meta?.order||0)-(b.meta?.order||0));
+  if(!items.length){list.innerHTML='<div class="muted">履歴を取得できませんでした。</div>';return}
+  list.innerHTML=items.map((r,idx)=>{
+    const m=r.meta; const c=counts(m,r.votes); const total=c.reduce((a,b)=>a+b,0);
+    const detail=activeNumbers(m.maxNo,m.excluded||[]).map(n=>{
+      const vv=r.votes?.[n]?Object.values(r.votes[n]):[];
+      const ans=vv.length?vv.map(i=>esc(m.options[i]??'')).join(' / '):'未投票';
+      return `<tr><td>${n}</td><td>${vv.length?'投票済':'未投票'}</td><td>${ans}</td></tr>`;
+    }).join('');
+    return `<div class="history-item">
+      <div class="history-top">
+        <div><div class="badge">Q${idx+1}</div><div class="history-q">${esc(m.question)}</div><div class="help">合計 ${total} 票</div></div>
+        <div class="history-actions">
+          <button class="btn ghost" data-history-result="${r.code}">結果を見る</button>
+          <button class="btn ghost" data-history-detail="${r.code}">個別回答を見る</button>
+        </div>
+      </div>
+      <div id="history-result-${r.code}" class="history-panel hidden">${resultHtml(m,c)}</div>
+      <div id="history-detail-${r.code}" class="history-panel hidden">
+        <div class="help" style="margin-bottom:8px">🔐 教師のみ表示</div>
+        <div class="scroll"><table><thead><tr><th>番号</th><th>状態</th><th>回答</th></tr></thead><tbody>${detail}</tbody></table></div>
+      </div>
+    </div>`;
+  }).join('');
+  list.querySelectorAll('[data-history-result]').forEach(b=>b.onclick=()=>{
+    const id='history-result-'+b.dataset.historyResult; $(id).classList.toggle('hidden');
+  });
+  list.querySelectorAll('[data-history-detail]').forEach(b=>b.onclick=()=>{
+    const id='history-detail-'+b.dataset.historyDetail; $(id).classList.toggle('hidden');
+  });
+}
+
+function subscribeTeacher(code){if(roomUnsub)roomUnsub();roomUnsub=onValue(ref(db,`rooms/${code}`),snap=>{if(!snap.exists())return;const r=snap.val(),m=r.meta; if(m.teacherUid!==uid){alert('教師権限がありません');return}
+  $('liveQuestion').textContent=m.question;$('roomCode').textContent=code;renderJoinQr(code);$('liveStatus').textContent=m.status==='open'?'🟢 受付中':'🔒 締切';
+  const act=activeNumbers(m.maxNo,m.excluded||[]);const part=r.participants||{};const voted=act.filter(n=>r.votes&&r.votes[n]&&Object.keys(r.votes[n]).length>0);const not=act.filter(n=>!voted.includes(n));
+  $('progress').textContent=`${voted.length} / ${act.length} 人`;$('progressBar').style.width=`${act.length?voted.length/act.length*100:0}%`;$('notVoted').innerHTML=not.length?not.map(n=>`<div class="num fixed">${n}</div>`).join(''):'<div class="callout success">全員投票済み！</div>';
+  const c=counts(m,r.votes);$('liveResults').innerHTML=resultHtml(m,c);$('detailBody').innerHTML=act.map(n=>{const vv=r.votes?.[n]?Object.values(r.votes[n]):[];return `<tr><td>${n}</td><td>${vv.length?'投票済':'未投票'}</td><td>${vv.map(i=>esc(m.options[i]??'')).join(' / ')}</td></tr>`}).join('');
+  if($('detailCards')) $('detailCards').innerHTML=act.map(n=>{const vv=r.votes?.[n]?Object.values(r.votes[n]):[];const ans=vv.length?vv.map(i=>esc(m.options[i]??'')).join(' / '):'未投票';return `<div class="detail-card ${vv.length?'':'pending'}"><div class="n">${n}番</div><div class="ans">${ans}</div></div>`}).join('');
+  $('resultQuestion').textContent=m.question;$('finalResults').innerHTML=resultHtml(m,c);if(m.published){switchTeacher('result');loadTeacherHistory();}
+})}
+async function teacherUpdate(patch){if(!teacherRoom)return;await update(ref(db,`rooms/${teacherRoom}/meta`),patch)}
+$('closeVote').onclick=()=>teacherUpdate({status:'closed'});$('reopenVote').onclick=()=>teacherUpdate({status:'open'});$('publishVote').onclick=async()=>{if(!teacherRoom)return;const snap=await get(ref(db,`rooms/${teacherRoom}`));if(!snap.exists())return;const r=snap.val(),m=r.meta;const c=counts(m,r.votes);await set(ref(db,`rooms/${teacherRoom}/results`),{counts:c,totalVotes:c.reduce((a,b)=>a+b,0),publishedAt:Date.now()});await teacherUpdate({status:'closed',published:true});};
+$('newVote').onclick=()=>{$('question').value='';switchTeacher('setup')};
+
+$('joinVote').onclick=async()=>{
+  if(!cfgReady||!uid){$('joinMsg').textContent='Firebase設定または接続を確認してください';return}
+  const code=$('joinCode').value.trim();const no=Number($('studentNo').value);const snap=await get(ref(db,`rooms/${code}/meta`));if(!snap.exists()){$('joinMsg').textContent='参加コードが見つかりません';return}const m=snap.val();
+  if(no<1||no>m.maxNo||(m.excluded||[]).includes(no)){$('joinMsg').textContent='この出席番号は投票対象ではありません';return}
+  const claim=ref(db,`rooms/${code}/participants/${no}`);const tr=await runTransaction(claim,cur=>cur==null||cur===uid?uid:undefined);
+  if(!tr.committed||tr.snapshot.val()!==uid){$('joinMsg').textContent='その出席番号は別の端末で使用中です';return}
+  currentRoom={code,no};$('s-join').classList.add('hidden');$('s-vote').classList.remove('hidden');subscribeStudent(code,no)
+}
+
+let studentMoving=false;
+async function moveStudentToRoom(nextCode,no){
+  if(studentMoving||currentRoom?.code===nextCode)return;
+  studentMoving=true;
+  try{
+    $('sStatus').textContent='🔄 次の投票へ移動中';
+    const snap=await get(ref(db,`rooms/${nextCode}/meta`));
+    if(!snap.exists())throw new Error('次の投票が見つかりません');
+    const m=snap.val();
+    if(no<1||no>m.maxNo||(m.excluded||[]).includes(no))throw new Error('次の投票ではこの出席番号は対象外です');
+    const claim=ref(db,`rooms/${nextCode}/participants/${no}`);
+    const tr=await runTransaction(claim,cur=>cur==null||cur===uid?uid:undefined);
+    if(!tr.committed||tr.snapshot.val()!==uid)throw new Error('次の投票でその出席番号は別の端末で使用中です');
+    currentRoom={code:nextCode,no};
+    subscribeStudent(nextCode,no);
+  }catch(e){
+    console.error(e);
+    $('sStatus').textContent='⚠️ 次の投票へ移動できません';
+    $('voteMsg').textContent=e.message||'次の投票への移動に失敗しました';
+    $('voteMsg').classList.remove('hidden');
+  }finally{studentMoving=false;}
+}
+
+function subscribeStudent(code,no){
+  if(roomUnsub)roomUnsub();
+  let meta=null,my={},resultCounts=null;const unsubs=[];
+  const render=()=>{if(!meta)return;const vals=Object.values(my||{});const rem=Math.max(0,meta.maxVotes-vals.length);$('sQuestion').textContent=meta.question;$('sStatus').textContent=meta.published?'📊 結果公開':meta.status==='open'?'🟢 投票受付中':'🔒 投票締切';$('remain').textContent=`残り ${rem} 票`;
+    $('sOptions').innerHTML='';meta.options.forEach((o,i)=>{const b=document.createElement('button');b.className='student-opt';b.textContent=o;const duplicate=!meta.allowSame&&vals.includes(i);b.disabled=meta.status!=='open'||rem<=0||duplicate;b.onclick=()=>castVote(code,no,i,meta);$('sOptions').appendChild(b)});
+    $('waiting').classList.toggle('hidden',!(rem===0&&!meta.published));$('sResult').classList.toggle('hidden',!meta.published);if(meta.published&&resultCounts)$('sResults').innerHTML=resultHtml(meta,resultCounts);
+  };
+  unsubs.push(onValue(ref(db,`rooms/${code}/meta`),snap=>{
+    if(!snap.exists())return;
+    const nextMeta=snap.val();
+    if(nextMeta.nextRoom&&nextMeta.nextRoom!==code){moveStudentToRoom(nextMeta.nextRoom,no);return}
+    meta=nextMeta;render();
+    if(meta.published&&!resultCounts){get(ref(db,`rooms/${code}/results/counts`)).then(s=>{if(s.exists()){resultCounts=s.val();render()}}).catch(console.error)}
+  }));
+  unsubs.push(onValue(ref(db,`rooms/${code}/votes/${no}`),snap=>{my=snap.val()||{};render()}));
+  roomUnsub=()=>unsubs.forEach(fn=>fn());
+}
+async function castVote(code,no,opt,m){const base=ref(db,`rooms/${code}/votes/${no}`);const snap=await get(base);const cur=snap.val()||{};const used=Object.values(cur);if(Object.keys(cur).length>=m.maxVotes)return;if(!m.allowSame&&used.includes(opt))return;let slot=1;while(cur[slot]!=null)slot++;await set(ref(db,`rooms/${code}/votes/${no}/${slot}`),opt);$('voteMsg').textContent='投票しました';$('voteMsg').classList.remove('hidden');setTimeout(()=>$('voteMsg').classList.add('hidden'),1200)}
+</script>
+</body>
+</html>
